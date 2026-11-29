@@ -11,16 +11,17 @@
 }
 .ov * { box-sizing: border-box; }
 .ov.is-idle { opacity: 0; transform: translateY(14px) scale(.985); }
+.ov.is-idle *, .ov.is-idle *::before, .ov.is-idle *::after { animation-play-state: paused !important; }
 .ov[data-align="left"] { justify-content: flex-start; text-align: left; }
 .ov[data-align="right"] { justify-content: flex-end; text-align: right; }
 .ov[data-align="center"] { justify-content: center; text-align: center; }
 
-.ov-card { display: flex; flex-direction: column; gap: .5em; min-width: 0; max-width: 100%; align-items: center; }
+.ov-card { display: flex; flex-direction: column; gap: .5em; min-width: 0; max-width: 100%; align-items: center; font-size: calc(var(--fs) * .2857); }
 .ov[data-align="left"] .ov-card { align-items: flex-start; }
 .ov[data-align="right"] .ov-card { align-items: flex-end; }
 
 /* шапка: обложка + название */
-.ov-head { display: none; align-items: center; gap: .9em; font-size: calc(var(--fs) * .42); }
+.ov-head { display: none; min-width: 0; max-width: 100%; align-items: center; gap: .9em; font-size: calc(var(--fs) * .42); }
 .ov[data-cover="1"] .ov-head, .ov[data-meta="1"] .ov-head { display: flex; }
 .ov-coverbox { display: none; width: 3.6em; height: 3.6em; border-radius: .6em; overflow: hidden; background: rgba(255,255,255,.1); flex: none; }
 .ov[data-cover="1"] .ov-coverbox { display: block; }
@@ -30,6 +31,7 @@
 .ov[data-meta="1"] .ov-meta { display: flex; }
 .ov-title { font-size: 1.15em; font-weight: 800; line-height: 1.15; }
 .ov-artist { font-size: .9em; opacity: .65; font-weight: 500; }
+.ov-title, .ov-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-moon, .ov-bar { display: none; }
 
 /* строки текста */
@@ -38,20 +40,21 @@
 .ov-line.empty { display: none; }
 .ov-line.p1, .ov-line.n1 { font-size: .62em; opacity: .4; }
 .ov-line.p2, .ov-line.n2 { font-size: .5em; opacity: .22; }
-.ov-line.cur { opacity: 1; }
+.ov-line.cur { opacity: 1; flex: none; }
+.ov-line.cur.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ov[data-lines="1"] .ov-line:not(.cur) { display: none; }
 .ov[data-lines="3"] .ov-line.p2, .ov[data-lines="3"] .ov-line.n2 { display: none; }
 
 /* смена строки */
 .ov-lyrics.flip .ov-line.cur { animation: ovIn .7s var(--ease); }
 .ov-lyrics.flip .ov-line:not(.cur) { animation: ovFade .6s var(--ease); }
-@keyframes ovIn { from { opacity: 0; transform: translateY(.35em) scale(.96); filter: blur(6px); } }
+@keyframes ovIn { from { opacity: 0; transform: translateY(.22em); } }
 @keyframes ovFade { from { opacity: 0; } }
 
 /* слова: один слой — градиент, обрезанный по буквам (без каймы) */
-.ov-w { display: inline-block; margin-right: .24em; --p: 0; }
+.ov-w { display: inline-block; max-width: 100%; margin-right: .24em; --p: 0; }
 .ov[data-words="1"] .ov-line.cur .ov-w {
-  color: transparent; --sung: var(--acc); --uns: rgba(255,255,255,.34);
+  color: transparent; --sung: var(--acc); --uns: rgba(255,255,255,.72);
   background-image: linear-gradient(90deg, var(--sung) calc(var(--p) * (100% + .4em) - .4em), var(--uns) calc(var(--p) * (100% + .4em)));
   background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text;
   padding: .06em .05em .14em; margin: -.06em .19em -.14em -.05em;
@@ -139,9 +142,11 @@
   box-shadow: inset 0 1px 0 rgba(255,255,255,.32), inset 0 0 0 1px rgba(255,255,255,.1), 0 .7em 2em rgba(0,0,0,.5);
 }
 .ov[data-theme="card"] .ov-head { display: contents; }
-.ov[data-theme="card"] .ov-coverbox { display: block; grid-row: 1 / 3; width: calc(var(--fs) * 2.2); height: calc(var(--fs) * 2.2); border-radius: calc(var(--fs) * .3); box-shadow: 0 0 2em color-mix(in srgb, var(--acc) 35%, transparent), 0 .4em 1.2em rgba(0,0,0,.5); }
-.ov[data-theme="card"] .ov-meta { display: flex; align-self: end; font-size: calc(var(--fs) * .42); padding-right: 3em; }
-.ov[data-theme="card"] .ov-lyrics { grid-column: 2; align-self: start; font-size: calc(var(--fs) * .72); }
+.ov[data-theme="card"] .ov-coverbox { grid-row: 1 / 3; width: calc(var(--fs) * 2.2); height: calc(var(--fs) * 2.2); border-radius: calc(var(--fs) * .3); box-shadow: 0 .4em 1.2em rgba(0,0,0,.5); }
+.ov[data-theme="card"] .ov-meta { grid-column: 2; align-self: end; max-width: 100%; font-size: calc(var(--fs) * .42); padding-right: 3em; }
+.ov[data-theme="card"] .ov-lyrics { grid-column: 2; grid-row: 2; align-self: start; font-size: calc(var(--fs) * .72); }
+.ov[data-theme="card"][data-cover="0"] .ov-card { grid-template-columns: minmax(0, 1fr); }
+.ov[data-theme="card"][data-cover="0"] :is(.ov-meta, .ov-lyrics) { grid-column: 1; }
 .ov[data-theme="card"] .ov-line.p2, .ov[data-theme="card"] .ov-line.p1 { display: none; }
 .ov[data-theme="card"] .ov-eq { display: flex; position: absolute; right: 1.1em; top: .9em; font-size: calc(var(--fs) * .4); }
 .ov[data-theme="card"] .ov-bar { display: block; grid-column: 1 / -1; width: 100%; height: .22em; font-size: calc(var(--fs) * .3); border-radius: 1em; background: rgba(255,255,255,.16); overflow: hidden; }
@@ -182,9 +187,9 @@
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.1), 0 .7em 2em rgba(0,0,0,.5); text-align: left;
 }
 .ov[data-theme="vinyl"] .ov-head { display: contents; }
-.ov[data-theme="vinyl"] .ov-meta { display: none; }
+.ov[data-theme="vinyl"] .ov-meta { max-width: 26%; font-size: calc(var(--fs) * .35); }
 .ov[data-theme="vinyl"] .ov-coverbox {
-  display: block; position: relative; flex: none; width: calc(var(--fs) * 2.3); height: calc(var(--fs) * 2.3); border-radius: 50%; overflow: hidden;
+  position: relative; flex: none; width: calc(var(--fs) * 2.3); height: calc(var(--fs) * 2.3); border-radius: 50%; overflow: hidden;
   background: radial-gradient(circle, #1a1a1a 0 28%, #0c0c0c 29%); box-shadow: 0 .3em 1em rgba(0,0,0,.6), 0 0 0 .08em #000; animation: ovSpin 9s linear infinite;
 }
 .ov[data-theme="vinyl"] .ov-cover { position: absolute; inset: 24%; width: 52%; height: 52%; border-radius: 50%; }
@@ -227,6 +232,27 @@
 .ov[data-theme="capsule"] .ov-lyrics, .ov[data-theme="vinyl"] .ov-lyrics, .ov[data-theme="equalizer"] .ov-lyrics { width: auto; flex: 1 1 0; min-width: 0; }
 .ov[data-theme="card"] .ov-lyrics { min-width: 0; }
 
+/* Нижняя треть эфира и контрастная строка титров. */
+.ov[data-theme="broadcast"], .ov[data-theme="editorial"] { align-items: flex-end; padding-bottom: var(--safe-bottom, 4%); }
+.ov[data-theme="broadcast"] { --cw: 18; }
+.ov[data-theme="broadcast"] .ov-card {
+  align-items: stretch; padding: .75em 1em; border-radius: .55em;
+  background: linear-gradient(120deg, rgba(19,32,51,var(--bg)), rgba(7,11,20,var(--bg)));
+  box-shadow: inset 0 0 0 1px rgba(210,230,255,.22), 0 .4em 1.2em rgba(0,0,0,.25);
+}
+.ov[data-theme="broadcast"] .ov-head { align-self: flex-start; }
+.ov[data-theme="broadcast"] .ov-coverbox { width: 1.8em; height: 1.8em; border-radius: .3em; }
+.ov[data-theme="broadcast"] .ov-lyrics { align-items: stretch; font-size: calc(var(--fs) * .84); }
+.ov[data-theme="broadcast"] .ov-line.cur { color: #f6f9ff; }
+.ov[data-theme="editorial"] { --cw: 18; }
+.ov[data-theme="editorial"] .ov-card {
+  padding: .55em .85em; align-items: stretch; border-radius: .25em;
+  background: rgba(14,12,16,var(--bg)); box-shadow: inset 0 0 0 1px rgba(255,238,203,.25);
+}
+.ov[data-theme="editorial"] .ov-lyrics { align-items: stretch; font-size: calc(var(--fs) * .86); }
+.ov[data-theme="editorial"] .ov-line { letter-spacing: -.01em; font-weight: 600; }
+.ov[data-theme="editorial"] .ov-line.cur { text-shadow: 0 .08em .22em rgba(0,0,0,.7); }
+
 /* ================= дизайн «Плашка»: такая же, как на панели задач, и настраивается теми же параметрами ================= */
 .ov-pill { display: none; }
 .ov[data-theme="pill"] .ov-card { display: none; }
@@ -237,9 +263,11 @@
   font-family: "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   background: linear-gradient(145deg, rgba(34,34,42,var(--pa, .94)), rgba(10,10,14,var(--pa, .94)));
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.1), 0 8px 26px rgba(0,0,0,.55);
-  transform: scale(var(--zs, 1.8)); transform-origin: var(--zo, 50%) 50%;
+  position: absolute; left: 50%; transform: translateX(-50%) scale(var(--zs, 1.8));
   transition: width var(--dur, .75s) var(--spring), height .6s var(--spring);
 }
+.ov[data-theme="pill"][data-align="left"] .ov-pill { left: 2%; transform: scale(var(--zs)); transform-origin: left center; }
+.ov[data-theme="pill"][data-align="right"] .ov-pill { left: auto; right: 2%; transform: scale(var(--zs)); transform-origin: right center; }
 .ov-pill[data-size="0"] { height: 32px; } .ov-pill[data-size="0"] .ov-pt { font-size: 13.5px; } .ov-pill[data-size="0"] .ov-pm { width: 20px; height: 20px; }
 .ov-pill[data-size="1"] { height: 40px; } .ov-pill[data-size="1"] .ov-pt { font-size: 15.5px; }
 .ov-pill[data-size="2"] { height: 46px; } .ov-pill[data-size="2"] .ov-pt { font-size: 18px; } .ov-pill[data-size="2"] .ov-pm { width: 30px; height: 30px; }
@@ -270,3 +298,6 @@
 @keyframes ovPillWave { 0%, 100% { translate: 0 -.2em; } 50% { translate: 0 .2em; } }
 .ov-pill[data-wave="1"] .ov-pt i { display: inline-block; font-style: normal; animation: ovPillWave 1.9s ease-in-out infinite; animation-delay: calc(var(--l, 0) * -.085s); }
 .ov-pill[data-eco="1"], .ov-pill[data-eco="1"] * { transition: none !important; animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .ov, .ov *, .ov *::before, .ov *::after { animation: none !important; transition: none !important; }
+}

@@ -62,7 +62,7 @@ const ENUMS = {
   pillAnim: ['run', 'fade', 'rise', 'pop', 'blur', 'fill'],
   pillPos: ['left', 'center', 'right'],
   pillSize: [0, 1, 2],
-  streamTheme: ['minimal', 'glass', 'karaoke', 'neon', 'subtitles', 'terminal', 'card', 'capsule', 'aurora', 'vinyl', 'equalizer', 'pill'],
+  streamTheme: ['minimal', 'glass', 'karaoke', 'neon', 'subtitles', 'terminal', 'card', 'capsule', 'aurora', 'vinyl', 'equalizer', 'pill', 'broadcast', 'editorial'],
   streamFont: ['sans', 'serif', 'mono', 'display'],
   streamAlign: ['left', 'center', 'right'],
   streamLines: [1, 3, 5],
@@ -649,7 +649,7 @@ ipcMain.handle('diag:report', async (_, extra) => {
   return { ok: true, size: text.length };
 });
 ipcMain.handle('stream:open', () => {
-  if (stream.status.running) shell.openExternal(`http://localhost:${stream.status.port}/overlay`);
+  if (stream.status.running) shell.openExternal(`http://127.0.0.1:${stream.status.port}/overlay`);
 });
 ipcMain.handle('control', (_, cmd) => {
   if (typeof cmd === 'string' && /^(toggle|play|pause|next|prev|seek:\d{1,6}(\.\d{1,3})?)$/.test(cmd)) {

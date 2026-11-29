@@ -106,12 +106,13 @@ class StreamServer extends EventEmitter {
     if (pathname === '/events') {
       if (this.clients.size >= 50) { res.writeHead(503); return res.end('too many clients'); }
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Content-Type-Options': 'nosniff' });
+      if (req.method === 'HEAD') return res.end();
+      const drop = () => { if (this.clients.delete(res)) this.emit('status'); };
+      res.once('close', drop);
+      res.once('error', drop);
       res.write(`retry: 2000\ndata: ${JSON.stringify(this.getInit())}\n\n`);
       this.clients.add(res);
       this.emit('status');
-      const drop = () => { if (this.clients.delete(res)) this.emit('status'); };
-      req.on('close', drop);
-      res.on('error', drop);                 // разорванное соединение не должно ронять сервер
       return;
     }
 

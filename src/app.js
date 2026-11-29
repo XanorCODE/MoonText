@@ -227,6 +227,9 @@ function setPlayIcon(playing) {
   playingUi = playing;
   document.body.classList.toggle('is-playing', playing);
   const btn = $('#playBtn');
+  const label = playing ? 'Пауза' : 'Воспроизвести';
+  btn.setAttribute('aria-label', label);
+  $('#islPlay').setAttribute('aria-label', label);
   const svg = btn.querySelector('svg');
   const fresh = svg.cloneNode(true);
   fresh.querySelector('use').setAttribute('href', playing ? '#i-pause' : '#i-play');
@@ -253,8 +256,8 @@ function renderRecent(r) {
   $$('.rec', box).forEach(n => n.remove());
   if (!r.length) { box.insertAdjacentHTML('beforeend', '<div class="rec empty">Пока пусто</div>'); return; }
   box.insertAdjacentHTML('beforeend', r.map((x, i) => `
-    <div class="rec ${i === 0 ? 'on' : ''}"><i class="rm${thumbStyle(x) ? ' has-img' : ''}" style="--ph:${30 + (hueOf(x.title) % 50)}%;${thumbStyle(x)}"></i>
-      <div><b></b><small></small></div>${i === 0 && !player.classList.contains('idle') ? '<span class="eq"><i></i><i></i><i></i><i></i></span>' : ''}</div>`).join(''));
+    <button type="button" class="rec ${i === 0 ? 'on' : ''}"><i class="rm${thumbStyle(x) ? ' has-img' : ''}" style="--ph:${30 + (hueOf(x.title) % 50)}%;${thumbStyle(x)}"></i>
+      <span class="rec-copy"><b></b><small></small></span>${i === 0 && !player.classList.contains('idle') ? '<span class="eq"><i></i><i></i><i></i><i></i></span>' : ''}</button>`).join(''));
   $$('.rec', box).forEach((n, i) => {
     if (!r[i]) return;
     $('b', n).textContent = r[i].title; $('small', n).textContent = r[i].artist;
@@ -515,9 +518,10 @@ function frame() {
     if (q !== shownPct) { shownPct = q; seekFill.style.width = q + '%'; seekKnob.style.left = q + '%'; $('#islFill').style.width = q + '%'; }
     const sec = Math.floor(Math.min(dur || Infinity, Math.max(0, clock.now())));
     if (sec !== shownSec) { shownSec = sec; tCurEl.textContent = fmt(sec); }
+    updateSeekControl($('#seek'), dur, sec);
   }
   if (strPage.classList.contains('active')) tickStream(t);
-  nextFrame(!clock.playing && hasMoon);
+  nextFrame(!clock.playing && hasMoon && !(curPage === 'stream' && previewMode === 'demo'));
 }
 
 function seekTo(sec) {
@@ -533,28 +537,55 @@ $('#playBtn').addEventListener('click', () => {
   if (hasMoon) window.moon.control('toggle');
   else { clock.playing ? clock.pause() : (clock.playing = true, clock.at = performance.now()); setPlayIcon(clock.playing); }
 });
-$$('.controls .ico')[1].addEventListener('click', () => { if (hasMoon) window.moon.control('prev'); });
-$$('.controls .ico')[3].addEventListener('click', () => { if (hasMoon) window.moon.control('next'); });
-$('#seek').addEventListener('click', e => {
-  if (!dur) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  seekTo(((e.clientX - r.left) / r.width) * dur);
-});
+$('#prevBtn').addEventListener('click', () => { if (hasMoon) window.moon.control('prev'); });
+$('#nextBtn').addEventListener('click', () => { if (hasMoon) window.moon.control('next'); });
+
+function updateSeekControl(el, total, current) {
+  const disabled = !(total > 0);
+  const duration = disabled ? 0 : Math.ceil(total);
+  const position = Math.max(0, Math.min(duration, Math.floor(current)));
+  if (el.tabIndex !== (disabled ? -1 : 0)) {
+    el.tabIndex = disabled ? -1 : 0;
+    el.setAttribute('aria-disabled', String(disabled));
+  }
+  if (el.getAttribute('aria-valuemax') !== String(duration)) el.setAttribute('aria-valuemax', duration);
+  if (el.getAttribute('aria-valuenow') !== String(position) || !el.hasAttribute('aria-valuetext')) {
+    el.setAttribute('aria-valuenow', position);
+    el.setAttribute('aria-valuetext', fmt(position));
+  }
+}
+function bindSeekControl(el, canSeek) {
+  const seek = sec => seekTo(Math.max(0, Math.min(dur, sec)));
+  el.addEventListener('click', e => {
+    if (!canSeek() || !(dur > 0)) return;
+    const { left, width } = el.getBoundingClientRect();
+    seek((e.clientX - left) / width * dur);
+  });
+  el.addEventListener('keydown', e => {
+    if (!canSeek() || !(dur > 0)) return;
+    const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+    if (step === undefined && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    seek(e.key === 'Home' ? 0 : e.key === 'End' ? dur : clock.now() + step);
+  });
+}
+bindSeekControl($('#seek'), () => !!track);
 
 /* ---------- сегменты ---------- */
 function initSeg(seg, onPick) {
-  const btns = $$('button', seg), ind = $('.seg-ind', seg);
-  const move = b => {
-    ind.style.width = b.offsetWidth + 'px';
-    ind.style.transform = `translateX(${b.offsetLeft - 4}px)`;
+  const btns = $$('button', seg);
+  const select = b => {
+    btns.forEach(x => {
+      x.classList.toggle('active', x === b);
+      x.setAttribute('aria-pressed', String(x === b));
+    });
   };
-  btns.forEach(b => b.addEventListener('click', () => {
-    btns.forEach(x => x.classList.toggle('active', x === b));
-    move(b); onPick?.(b, btns.indexOf(b));
-  }));
-  requestAnimationFrame(() => move($('.active', seg)));
-  addEventListener('resize', () => move($('.active', seg)));
-  return idx => { const b = btns[idx]; if (b && !b.classList.contains('active')) { btns.forEach(x => x.classList.toggle('active', x === b)); move(b); } };
+  btns.forEach((b, i) => b.addEventListener('click', () => { select(b); onPick?.(b, i); }));
+  select($('.active', seg));
+  return idx => {
+    const b = btns[idx];
+    if (b && !b.classList.contains('active')) select(b);
+  };
 }
 
 function save(patch) {
@@ -943,6 +974,7 @@ function renderSources() {
   const ids = [...seenSources];
   ignored.forEach(x => { if (!ids.some(y => low(y) === low(x))) ids.push(x); });
   const list = $('#srcList');
+  const focusedSource = list.contains(document.activeElement) ? document.activeElement.dataset.source : null;
   list.textContent = '';
   ids.forEach(id => {
     const off = ignored.some(x => low(x) === low(id));
@@ -956,6 +988,8 @@ function renderSources() {
     txt.append(t, d);
     const sw = document.createElement('label'); sw.className = 'sw';
     const inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = !off;
+    inp.dataset.source = id;
+    inp.setAttribute('aria-label', `Слушать ${t.textContent}`);
     inp.addEventListener('change', () => {
       const rest = (settings.ignoredApps || []).filter(x => low(x) !== low(id));
       save({ ignoredApps: inp.checked ? rest : [...rest, id] });
@@ -963,6 +997,7 @@ function renderSources() {
     sw.append(inp, document.createElement('i'));
     row.append(txt, sw);
     list.append(row);
+    if (id === focusedSource) inp.focus({ preventScroll: true });
   });
   $('#srcEmpty').style.display = ids.length ? 'none' : '';
 }
@@ -983,7 +1018,14 @@ function go(page) {
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'p-' + page));
   curPage = page; document.body.dataset.page = page; shownSec = -1; shownPct = -1; eqStale = true;                         // цикл мог спать — пусть перерисует время и полосу
   if (page === 'bar') { lastWord = -2; pillLine = -1; }      // the preview is not drawn on other tabs: rebuild it on entry
-  if (page === 'stream') { fitStages(); requestAnimationFrame(fitStages); }
+  if (page === 'stream') {
+    buildStreamTiles();
+    demoStart = performance.now();
+    requestAnimationFrame(() => { fitStages(); applyStreamUI(); });
+  } else {
+    bigView.setPlaying(false);
+    demoView.setPlaying(false);
+  }
   if (page === 'lib') loadLibrary();
   if (page === 'now' && lastLine >= 0) setTimeout(() => scrollTo(lastLine), 50);
 }
@@ -1026,11 +1068,11 @@ function renderLibrary(typing) {
     return;
   }
   grid.innerHTML = list.map((x, i) => `
-    <div class="lib-card glass" style="--i:${i}">
-      <div class="lib-art${thumbStyle(x) ? ' has-img' : ''}" style="--ph:${30 + (hueOf(x.title) % 50)}%;background:radial-gradient(circle at 70% 25%, hsl(${hueOf(x.title)} 35% 22%), #05060a 70%);${thumbStyle(x)}">
-        ${track && x.title === track.title ? '<em>Сейчас</em>' : ''}${x.edited ? '<em class="edited">Изменён</em>' : ''}</div>
+    <button type="button" class="lib-card glass" style="--i:${i}">
+      <span class="lib-art${thumbStyle(x) ? ' has-img' : ''}" style="--ph:${30 + (hueOf(x.title) % 50)}%;background:radial-gradient(circle at 70% 25%, hsl(${hueOf(x.title)} 35% 22%), #05060a 70%);${thumbStyle(x)}">
+        ${track && x.title === track.title ? '<em>Сейчас</em>' : ''}${x.edited ? '<em class="edited">Изменён</em>' : ''}</span>
       <b></b><small></small>
-    </div>`).join('');
+    </button>`).join('');
   $$('.lib-card', grid).forEach((n, i) => {
     $('b', n).textContent = list[i].title; $('small', n).textContent = list[i].artist;
     n.addEventListener('click', () => openEditor(list[i]));
@@ -1101,12 +1143,11 @@ function renderNotes() {
   });
   $('#notesBody').innerHTML = parts.join('');
 }
-function openNotes() { renderNotes(); notesModal.classList.add('open'); notesModal.setAttribute('aria-hidden', 'false'); }
-function closeNotes() { notesModal.classList.remove('open'); notesModal.setAttribute('aria-hidden', 'true'); }
+function openNotes() { renderNotes(); notesModal.showModal(); }
+function closeNotes() { notesModal.close(); }
 $('#appVerBtn').addEventListener('click', openNotes);
 $('#notesClose').addEventListener('click', closeNotes);
 notesModal.addEventListener('click', e => { if (e.target === notesModal) closeNotes(); });
-addEventListener('keydown', e => { if (e.key === 'Escape') closeNotes(); });
 
 $('#updSide').addEventListener('click', () => {
   if (!hasMoon) return;
@@ -1122,37 +1163,79 @@ updBtn.addEventListener('click', () => {
 const DEMO_COVER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><radialGradient id="g" cx=".7" cy=".25"><stop offset="0" stop-color="#2a3040"/><stop offset="1" stop-color="#05060a"/></radialGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="50" cy="50" r="22" fill="#dfe5f5"/><circle cx="62" cy="42" r="20" fill="#0b0d14"/></svg>');
 
 
-// плитки дизайнов: живые мини-превью на тестовом треке
-const TILE_BASE = [800, 230];
-const tiles = OV.THEMES.map(th => {
-  const btn = document.createElement('button');
-  btn.className = 'theme-tile';
-  btn.innerHTML = '<div class="tile-stage"><div class="scaler"><div class="tile-ov"></div></div></div><span></span>';
-  $('span', btn).textContent = th.name;
-  const view = OV.create($('.tile-ov', btn), { streamSize: ['subtitles', 'capsule'].includes(th.id) ? 76 : 40, streamLines: 3, streamWords: true, streamCover: false, streamMeta: false, streamTheme: th.id, streamAccent: th.accent }, { base: TILE_BASE });
-  view.setTrack(DEMO.track); view.setCover(DEMO_COVER); view.setLyrics(DEMO.lyrics, 'ok'); view.setPlaying(true);
-  btn.addEventListener('click', () => save({ streamTheme: th.id, streamAccent: th.accent }));
-  $('#themeGrid').appendChild(btn);
-  return { th, btn, view };
+const demoView = OV.create($('#ovDemo'));
+demoView.setTrack(DEMO.track);
+demoView.setCover(DEMO_COVER);
+demoView.setLyrics(DEMO.lyrics, 'ok');
+let previewMode = 'demo', demoStart = 0;
+const stage = $('#strStage');
+const formats = { strip: '1280 × 360', wide: '1920 × 1080', vertical: '1080 × 1920' };
+function choosePreview(id, key, apply) {
+  const buttons = $$('#' + id + ' button');
+  buttons.forEach(btn => btn.addEventListener('click', () => {
+    buttons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    const value = btn.dataset[key];
+    stage.dataset[key] = value;
+    apply(value);
+  }));
+}
+choosePreview('strPreviewMode', 'mode', mode => {
+  previewMode = mode;
+  if (mode === 'demo') {
+    bigView.setPlaying(false);
+    demoStart = performance.now();
+  } else demoView.setPlaying(false);
+  tickStream(clock.now() + ((settings.offset || 0) + shift) / 1000);
 });
+choosePreview('strPreviewFormat', 'format', format => { $('#strResolution').textContent = formats[format]; });
+
+// Миниатюры рисуются один раз при первом открытии вкладки.
+const TILE_BASE = [800, 230];
+const tiles = [];
+function buildStreamTiles() {
+  if (tiles.length) return;
+  for (const th of OV.THEMES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'theme-tile';
+    btn.innerHTML = '<div class="tile-stage" aria-hidden="true"><div class="scaler"><div class="tile-ov"></div></div></div><span></span>';
+    $('span', btn).textContent = th.name;
+    const tileSettings = { ...STREAM_DEFAULTS, ...th.preset, streamSize: 65, streamTheme: th.id, streamAccent: th.accent, pillEco: true };
+    const view = OV.create($('.tile-ov', btn), {}, { base: TILE_BASE, still: true });
+    $('#themeGrid').appendChild(btn);
+    view.apply(tileSettings);
+    view.setTrack(DEMO.track);
+    view.setCover(DEMO_COVER);
+    view.setLyrics([[0, 'Ночной эфир'], [9, 'Луна над городом'], [15, 'Музыка звучит']], 'ok');
+    view.setPlaying(true);
+    view.tick(10.3, DEMO.track.dur);
+    btn.addEventListener('click', () => {
+      save({ ...STREAM_DEFAULTS, ...th.preset, streamTheme: th.id, streamAccent: th.accent });
+      applyStreamUI();
+    });
+    tiles.push({ th, btn });
+  }
+}
 
 function fitStages() {
-  $$('.tile-stage, .ov-stage').forEach(st => {
-    const base = st.classList.contains('tile-stage') ? TILE_BASE[0] : 1280;
-    st.style.setProperty('--sc', (st.clientWidth / base).toFixed(4));
-  });
+  let width = 0;
+  for (const st of $$('.tile-stage')) {
+    width ||= st.clientWidth;
+    st.style.setProperty('--sc', (width / TILE_BASE[0]).toFixed(4));
+  }
 }
-new ResizeObserver(fitStages).observe(strPage);
+new ResizeObserver(fitStages).observe($('#themeGrid'));
 
-let lastTileTick = 0;
 function tickStream(t) {
-  bigView.setPlaying(!!track && clock.playing);
-  bigView.tick(t, dur);
-  const now = performance.now();
-  if (now - lastTileTick < 90) return;           // мини-превью обновляем ~11 раз в секунду
-  lastTileTick = now;
-  const dt = (now / 1000) % 22 + 4.8;
-  tiles.forEach(x => x.view.tick(dt, 60));
+  const live = !!track && clock.playing;
+  $('#strIdle').hidden = previewMode !== 'live' || live;
+  if (previewMode === 'demo') {
+    demoView.setPlaying(true);
+    demoView.tick((performance.now() - demoStart) / 1000 % DEMO.track.dur, DEMO.track.dur);
+  } else {
+    bigView.setPlaying(live);
+    if (live) bigView.tick(t, dur);
+  }
 }
 
 const strLinesSeg = initSeg($('#strLines'), (b, i) => save({ streamLines: [1, 3, 5][i] }));
@@ -1161,14 +1244,26 @@ const strAlignSeg = initSeg($('#strAlign'), (b, i) => save({ streamAlign: STR_AL
 const strFontSeg = initSeg($('#strFont'), (b, i) => save({ streamFont: STR_FONT[i] }));
 
 $('#strSwatches').innerHTML = E.COLORS.map(c => `<button class="sw-dot" style="--c:${c}" data-c="${c}" aria-label="${c}"></button>`).join('')
-  + '<label class="sw-dot custom" title="Свой цвет из палитры"><input type="color" id="strColor" value="#ffffff"></label>';
+  + '<label class="sw-dot custom" title="Свой цвет из палитры"><input type="color" id="strColor" aria-label="Свой цвет акцента" value="#ffffff"></label>';
 $$('#strSwatches button.sw-dot').forEach(b => b.addEventListener('click', () => save({ streamAccent: b.dataset.c })));
-$('#strColor').addEventListener('input', e => save({ streamAccent: e.target.value }));
+function bindStreamPreview(id, key, read) {
+  const input = $(id);
+  input.addEventListener('input', () => {
+    const preview = { ...settings, [key]: read(input) };
+    if (previewMode === 'demo') demoView.apply(preview);
+    else bigView.apply(preview);
+  });
+  input.addEventListener('change', () => save({ [key]: read(input) }));
+}
+bindStreamPreview('#strColor', 'streamAccent', input => input.value);
 
 $('#strOn').addEventListener('change', e => save({ streamEnabled: e.target.checked }));
-$('#strPort').addEventListener('change', e => save({ streamPort: +e.target.value }));
-$('#strSize').addEventListener('input', e => save({ streamSize: +e.target.value }));
-$('#strBg').addEventListener('input', e => save({ streamBg: +e.target.value }));
+$('#strPort').addEventListener('change', e => {
+  if (e.target.value && e.target.validity.valid) save({ streamPort: e.target.valueAsNumber });
+  else e.target.value = settings.streamPort;
+});
+bindStreamPreview('#strSize', 'streamSize', input => input.valueAsNumber);
+bindStreamPreview('#strBg', 'streamBg', input => input.valueAsNumber);
 $('#strWords').addEventListener('change', e => save({ streamWords: e.target.checked }));
 $('#strCover').addEventListener('change', e => save({ streamCover: e.target.checked }));
 $('#strMeta').addEventListener('change', e => save({ streamMeta: e.target.checked }));
@@ -1176,12 +1271,20 @@ $('#strMeta').addEventListener('change', e => save({ streamMeta: e.target.checke
 const STREAM_DEFAULTS = { streamTheme: 'minimal', streamSize: 56, streamLines: 3, streamAlign: 'center', streamFont: 'sans', streamAccent: '#ffffff', streamBg: 55, streamWords: true, streamCover: false, streamMeta: false };
 $('#strReset').addEventListener('click', () => { save(STREAM_DEFAULTS); applySettings(settings); });
 
-const strUrl = () => `http://localhost:${settings.streamPort}/overlay`;
+const strUrl = () => `http://127.0.0.1:${settings.streamPort}/overlay`;
+let copyReset;
 $('#strCopy').addEventListener('click', async () => {
   const btn = $('#strCopy');
-  if (hasMoon) await window.moon.copy(strUrl());
-  btn.textContent = 'Скопировано ✓';
-  setTimeout(() => { btn.textContent = 'Копировать'; }, 1600);
+  clearTimeout(copyReset);
+  try {
+    if (hasMoon) await window.moon.copy(strUrl());
+    else await navigator.clipboard.writeText(strUrl());
+    btn.textContent = 'Адрес скопирован';
+  } catch {
+    $('#strUrl').select();
+    btn.textContent = 'Скопируйте адрес вручную';
+  }
+  copyReset = setTimeout(() => { btn.textContent = 'Копировать адрес'; }, 1600);
 });
 $('#ghBtn').addEventListener('click', () => { if (hasMoon) window.moon.openLink('github'); else window.open('https://github.com/XanorCODE', '_blank'); });
 $('#reportBtn').addEventListener('click', async () => {
@@ -1195,25 +1298,43 @@ $('#strOpen').addEventListener('click', () => { if (hasMoon) window.moon.openStr
 
 function renderStream(st) {
   const el = $('#strState');
-  el.classList.toggle('err', !!st.error);
-  el.textContent = st.error ? st.error
-    : st.running ? `Работает · подключений OBS: ${st.clients}`
-    : 'Выключено — включите, чтобы получить адрес для OBS';
+  const state = st.error ? 'error' : st.running ? 'on' : 'off';
+  const label = st.error || (st.running ? `Работает · подключений: ${st.clients}` : 'Выключен');
+  el.dataset.status = state;
+  if (el.textContent !== label) el.textContent = label;
+  $('#strOpen').disabled = !st.running;
 }
 
 function applyStreamUI(local) {
   bigView.apply(settings);
-  tiles.forEach(x => { x.view.apply(settings); x.btn.classList.toggle('on', x.th.id === settings.streamTheme); });
+  demoView.apply(settings);
+  tiles.forEach(({ th, btn }) => {
+    const selected = th.id === settings.streamTheme;
+    btn.classList.toggle('on', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  });
   $('#strUrl').value = strUrl();
   strLinesSeg([1, 3, 5].indexOf(settings.streamLines));
   strAlignSeg(Math.max(0, STR_ALIGN.indexOf(settings.streamAlign)));
   strFontSeg(Math.max(0, STR_FONT.indexOf(settings.streamFont)));
-  $$('#strSwatches button.sw-dot').forEach(b => b.classList.toggle('on', b.dataset.c === settings.streamAccent));
+  const theme = settings.streamTheme;
+  const pillTheme = theme === 'pill';
+  const singleLine = ['subtitles', 'capsule', 'equalizer'].includes(theme);
+  for (const b of $$('#strLines button')) b.disabled = singleLine || pillTheme;
+  for (const b of $$('#strFont button, #strSwatches button, #strColor, #strBg, #strWords')) b.disabled = pillTheme;
+  $('#strCover').disabled = $('#strMeta').disabled = pillTheme || theme === 'subtitles' || theme === 'capsule';
+  $('#strThemeHint').hidden = !pillTheme && !singleLine;
+  $('#strThemeHint').textContent = pillTheme ? 'Оформление этого пресета берётся из вкладки «Панель задач».' : 'Этот пресет показывает одну строку.';
+  $$('#strSwatches button.sw-dot').forEach(b => {
+    const selected = b.dataset.c === settings.streamAccent;
+    b.classList.toggle('on', selected);
+    b.setAttribute('aria-pressed', String(selected));
+  });
   const custom = $('#strSwatches .custom');
   const isCustom = !E.COLORS.includes(settings.streamAccent);
   custom.classList.toggle('on', isCustom);
   custom.style.setProperty('--c', settings.streamAccent);
-  if (isCustom) $('#strColor').value = settings.streamAccent;
+  $('#strColor').value = settings.streamAccent;
   if (!local) {
     $('#strOn').checked = settings.streamEnabled;
     $('#strPort').value = settings.streamPort;

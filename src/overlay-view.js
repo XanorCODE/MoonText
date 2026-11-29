@@ -11,16 +11,18 @@
 
   /** Дизайны и рекомендуемый для них цвет акцента. */
   const THEMES = [
+    { id: 'broadcast', name: 'Эфир', accent: '#b4d9ff', preset: { streamAlign: 'left', streamLines: 3, streamCover: true, streamMeta: true, streamBg: 85, streamSize: 56, streamFont: 'sans' } },
+    { id: 'editorial', name: 'Титры', accent: '#ffe2a8', preset: { streamAlign: 'center', streamLines: 1, streamCover: false, streamMeta: false, streamBg: 65, streamSize: 68, streamFont: 'serif' } },
     { id: 'minimal', name: 'Минимал', accent: '#ffffff' },
     { id: 'glass', name: 'Стекло', accent: '#ffffff' },
     { id: 'karaoke', name: 'Караоке', accent: '#ffe14d' },
     { id: 'neon', name: 'Неон', accent: '#4df0ff' },
     { id: 'subtitles', name: 'Субтитры', accent: '#ffffff' },
     { id: 'terminal', name: 'Терминал', accent: '#5dff7a' },
-    { id: 'card', name: 'Плеер', accent: '#ffffff' },
+    { id: 'card', name: 'Плеер', accent: '#ffffff', preset: { streamCover: true, streamMeta: true } },
     { id: 'capsule', name: 'Капсула', accent: '#c3b2ff' },
     { id: 'aurora', name: 'Аврора', accent: '#6ec8ff' },
-    { id: 'vinyl', name: 'Винил', accent: '#ffd9a0' },
+    { id: 'vinyl', name: 'Винил', accent: '#ffd9a0', preset: { streamCover: true } },
     { id: 'equalizer', name: 'Эквалайзер', accent: '#ff7ad9' },
     { id: 'pill', name: 'Плашка', accent: '#ffffff' },        // как плашка на панели задач, настраивается теми же параметрами
   ];
@@ -51,6 +53,7 @@
 
     let track = null, lines = [], status = 'none';
     let curKey = null, words = [];
+    let progress = '', prevWord = -2, prevDone = false, prevFill = '';
 
     // дизайн «Плашка»: то же поведение, что у плашки на панели задач (лист pill.js), с её настройками
     const pillEl = $('.ov-pill'), ptEl = $('.ov-pt'), pmEl = $('.ov-pm');
@@ -60,15 +63,21 @@
     // Масштаб по размеру источника: оверлей рассчитан на base (по умолчанию 1280×360), в OBS окно может быть любого размера —
     // всё (текст, плашка, отступы) пропорционально растёт или уменьшается и всегда помещается целиком.
     const base = Array.isArray(opts.base) ? opts.base : [1280, 360];
-    let sizePx = 56, scale = 1;
+    let sizePx = 56, fittedSize = 0;
     function fit() {
       const w = root.clientWidth, h = root.clientHeight;
-      const k = w > 0 && h > 0 ? Math.min(4, Math.max(.25, Math.min(w / base[0], h / base[1]))) : 1;
-      root.style.setProperty('--fs', (sizePx * k).toFixed(2) + 'px');
-      root.style.setProperty('--zs', (sizePx / 30 * k).toFixed(3));
-      if (Math.abs(k - scale) > .005) { scale = k; curKey = null; pillLi = -1; pillWord = -2; }     // размеры изменились — перерисовать строки
+      if (!w || !h) return;
+      const k = Math.min(w / base[0], h / base[1]);
+      const single = ['subtitles', 'capsule', 'equalizer'].includes(root.dataset.theme);
+      const rows = single || root.dataset.lines === '1' ? 2.3 : root.dataset.lines === '5' ? 5.5 : 4.04;
+      const header = root.dataset.cover === '1' || root.dataset.meta === '1' ? 1.7 : 0;
+      const fs = Math.min(sizePx * k, h * .88 / (rows + header + .95));
+      root.style.setProperty('--fs', fs.toFixed(2) + 'px');
+      root.style.setProperty('--safe-bottom', (h * .045).toFixed(1) + 'px');
+      root.style.setProperty('--zs', Math.min(sizePx / 30 * k, w * .88 / pc.maxW, h * .85 / 46).toFixed(3));
+      if (Math.abs(fs - fittedSize) > .05) { fittedSize = fs; curKey = null; }
     }
-    if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(root);
+    if (!opts.still && typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(root);
 
     function apply(s) {
       const v = { ...s, ...force };
@@ -88,9 +97,9 @@
       E.applyPillVars(pillEl, { pillAccent: v.pillAccent || '#ffffff', pillOpacity: Number.isFinite(+v.pillOpacity) ? +v.pillOpacity : 94, pillRound: v.pillRound !== false, pillMoon: pc.moon });
       pillEl.dataset.size = size; pillEl.dataset.anim = pc.anim; pillEl.dataset.wave = pc.wave ? '1' : '0'; pillEl.dataset.eco = v.pillEco ? '1' : '0';
       pillEl.style.setProperty('--dur', (1.3 - speed * 0.011).toFixed(2) + 's');
-      root.style.setProperty('--zo', v.streamAlign === 'left' ? '0%' : v.streamAlign === 'right' ? '100%' : '50%');
-      const sig = [v.streamTheme, size, pc.adaptive, pc.maxW, pc.moon, pc.anim, pc.wave, v.pillRound, v.pillOpacity, v.pillAccent].join('|');
+      const sig = [v.streamTheme, v.streamWords, v.streamFont, v.streamCover, v.streamMeta, v.streamLines, size, pc.adaptive, pc.maxW, pc.moon, pc.anim, pc.wave, v.pillRound].join('|');
       if (sig !== cfgSig) { cfgSig = sig; curKey = null; pillLi = -1; pillWord = -2; }       // пересобрать плашку под новые настройки
+      if (v.streamTheme !== 'pill') pillStop();
       sizePx = Number(v.streamSize) || 56;
       fit();                                                                                  // размер текста оверлея масштабирует и плашку
     }
@@ -123,7 +132,8 @@
         fillWords(lines[li]);
         setText(slot.n1, text(li + 1)); setText(slot.n2, text(li + 2));
       }
-      lyr.classList.remove('flip'); void lyr.offsetWidth; lyr.classList.add('flip');   // перезапуск анимации смены строки
+      prevWord = -2; prevDone = false; prevFill = '';
+      if (!opts.still) { lyr.classList.remove('flip'); void lyr.offsetWidth; lyr.classList.add('flip'); }
       fitCur();
     }
 
@@ -134,8 +144,10 @@
       if (root.dataset.theme === 'pill' || !el.offsetHeight) return;
       const fs = parseFloat(getComputedStyle(el).fontSize) || 0;
       if (!fs) return;
+      el.classList.remove('clamp');
       const limit = fs * 1.14 * 2.06;
       for (let k = 0, scale = 1; k < 5 && el.offsetHeight > limit; k++) { scale *= .88; el.style.fontSize = (fs * scale).toFixed(1) + 'px'; }
+      if (el.offsetHeight > limit) el.classList.add('clamp');
     }
 
     /* ---------- дизайн «Плашка» ---------- */
@@ -161,7 +173,7 @@
       else {
         ptEl.style.transform = 'translateX(0)';
         const delta = tw - viewW + 12;
-        if (Number.isFinite(delta)) marquee = ptEl.animate(
+        if (!opts.still && pillEl.dataset.eco !== '1' && Number.isFinite(delta)) marquee = ptEl.animate(
           [{ transform: 'translateX(0)' }, { transform: 'translateX(0)', offset: .2 }, { transform: `translateX(${-delta}px)`, offset: .8 }, { transform: `translateX(${-delta}px)` }],
           { duration: Math.max(4000, delta * 40), iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
       }
@@ -208,8 +220,10 @@
       }
       const { li, wi, p } = E.locate(lines, t);
       if (curKey !== 'pl' + li || pillLi !== li) { curKey = 'pl' + li; pillLi = li; pillWord = -2; pillBuild(li); }
-      if (wi !== pillWord) { pillPlace(li, wi < 0 ? 0 : wi); pillWord = wi; }
-      if (pc.anim === 'fill' && wi >= 0) lines[li].words[wi].pel?.style.setProperty('--p', p.toFixed(3));
+      if (wi !== pillWord) { pillPlace(li, wi < 0 ? 0 : wi); pillWord = wi; prevFill = ''; }
+      const fill = p.toFixed(2);
+      if (pc.anim === 'fill' && wi >= 0 && fill !== prevFill) lines[li].words[wi].pel?.style.setProperty('--p', fill);
+      prevFill = fill;
     }
 
     return {
@@ -229,10 +243,19 @@
         lines = raw && raw.length ? E.buildLines(raw, track?.dur || 0) : [];
         curKey = null;
       },
-      setPlaying(p) { root.classList.toggle('is-idle', !p || !track); },
+      setPlaying(p) {
+        const idle = !p || !track;
+        root.classList.toggle('is-idle', idle);
+        if (marquee && idle && marquee.playState !== 'paused') marquee.pause();
+        if (marquee && !idle && marquee.playState === 'paused') marquee.play();
+      },
       tick(t, dur) {
+        if (root.classList.contains('is-idle')) return;
         if (root.dataset.theme === 'pill') { pillTick(t); return; }
-        bar.style.width = dur > 0 ? Math.min(100, Math.max(0, t / dur * 100)) + '%' : '0%';
+        if (root.dataset.theme === 'card') {
+          const next = dur > 0 ? Math.min(100, Math.max(0, t / dur * 100)).toFixed(1) + '%' : '0%';
+          if (progress !== next) { progress = next; bar.style.width = next; }
+        }
         if (!lines.length) {
           const key = 'none:' + status + (track ? track.title : '');
           if (key !== curKey) { curKey = key; render(-1, false); }
@@ -242,16 +265,23 @@
         const intro = li === 0 && t < lines[0].start - 0.3;
         const key = intro ? 'intro' : 'l' + li;
         if (key !== curKey) { curKey = key; render(li, intro); }
-        if (intro) return;
-        words.forEach((w, k) => {
-          const done = k < wi || (k === wi && t >= w.e);
-          const cur = k === wi && t < w.e;
-          w.el.classList.toggle('done', done);
-          w.el.classList.toggle('is-cur', cur);
-          if (cur) w.el.style.setProperty('--p', p.toFixed(3));
-          else if (w.live) w.el.style.removeProperty('--p');
-          w.live = cur;
-        });
+        if (intro || root.dataset.words !== '1') return;
+        const done = wi >= 0 && t >= words[wi].e;
+        if (wi !== prevWord || done !== prevDone) {
+          words.forEach((w, k) => {
+            const current = k === wi && !done;
+            w.el.classList.toggle('done', k < wi || (k === wi && done));
+            w.el.classList.toggle('is-cur', current);
+            if (!current && k === prevWord) w.el.style.removeProperty('--p');
+          });
+          prevWord = wi;
+          prevDone = done;
+          prevFill = '';
+        }
+        if (wi >= 0 && !done) {
+          const fill = p.toFixed(2);
+          if (fill !== prevFill) { prevFill = fill; words[wi].el.style.setProperty('--p', fill); }
+        }
       },
     };
   }

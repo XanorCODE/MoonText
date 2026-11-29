@@ -47,10 +47,13 @@
   E.locate = function (lines, t) {
     if (!lines.length) return { li: -1, wi: -1, p: 0 };
     if (!Number.isFinite(t)) t = 0;
-    let li = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (t >= lines[i].start) li = i; else break;
+    let lo = 0, hi = lines.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (lines[mid].start <= t) lo = mid + 1;
+      else hi = mid;
     }
+    const li = Math.max(0, lo - 1);
     const ws = lines[li].words;
     let wi = -1, p = 0;
     for (let k = 0; k < ws.length; k++) {

@@ -1,5 +1,5 @@
 /* lyrics editor: view, edit and sync lines and words of a saved lyrics */
-const edModal = $('#edModal'), edList = $('#edList');
+const edModal = $('#edModal'), edList = $('#edList'), edPasteBox = $('#edPasteBox');
 const ed = { item: null, rows: [], cur: 0, k: 0, mode: 'lines', dirty: false, edited: false, tick: 0, wasPlaying: false, shown: -1, touched: 0 };
 const REACTION = 0.2;
 
@@ -91,6 +91,9 @@ function edRender() {
     row.dataset.i = i;
     row.innerHTML = edRowHtml(r);
     $('.ed-n', row).textContent = i + 1;
+    $('.ed-t', row).setAttribute('aria-label', `Время строки ${i + 1}`);
+    $('.ed-x', row)?.setAttribute('aria-label', `Текст строки ${i + 1}`);
+    for (const button of $$('.ed-acts button', row)) button.setAttribute('aria-label', button.title);
     edFillRow(row, r);
     frag.appendChild(row);
   });
@@ -127,11 +130,16 @@ function edStatus() {
   $('#edTapLbl').textContent = words ? 'Отметить слово' : 'Отметить строку';
   $('#edTap').disabled = !playing || !ed.rows.length;
   $('#edTrans').classList.toggle('off', !playing);
+  for (const id of ['edBack', 'edPlayPause', 'edFwd', 'edStart']) $('#' + id).disabled = !playing;
   $('#edPlay').disabled = !playing || ed.rows[ed.cur]?.t == null;
   $('#edAuto').hidden = !words;
   $('#edUndo').disabled = !hist.undo.length;
   $('#edRedo').disabled = !hist.redo.length;
-  $$('#edMode button').forEach(b => b.classList.toggle('on', b.dataset.mode === ed.mode));
+  $$('#edMode button').forEach(b => {
+    const selected = b.dataset.mode === ed.mode;
+    b.classList.toggle('on', selected);
+    b.setAttribute('aria-pressed', String(selected));
+  });
   const hint = $('#edHint');
   hint.textContent = !playing
     ? 'Эта песня сейчас не играет. Запустите её в плеере (Spotify, браузер и другие), и здесь заработают управление и отметки. Время и текст можно править и вручную.'
@@ -150,9 +158,13 @@ function edTransport() {
   $('#edSeekKnob').style.left = pct + '%';
   $('#edCur').textContent = playing ? fmt(Math.max(0, now)) : '0:00';
   $('#edDur').textContent = playing && total ? fmt(total) : '–:––';
+  updateSeekControl($('#edSeek'), playing ? total : 0, now);
   const use = $('#edPlayPause use');
   const want = clock.playing ? '#i-pause' : '#i-play';
-  if (use.getAttribute('href') !== want) use.setAttribute('href', want);
+  if (use.getAttribute('href') !== want) {
+    use.setAttribute('href', want);
+    $('#edPlayPause').setAttribute('aria-label', clock.playing ? 'Пауза' : 'Воспроизвести');
+  }
 }
 
 function edSelect(i, scroll, k) {
@@ -290,9 +302,8 @@ function edMarkDone(i, t, on) {
 
 function edCloseNow() {
   clearInterval(ed.tick);
-  edModal.classList.remove('open');
-  edModal.setAttribute('aria-hidden', 'true');
-  $('#edPasteBox').hidden = true;
+  if (edPasteBox.open) edPasteBox.close();
+  edModal.close();
   ed.item = null;
 }
 function edClose() {
@@ -320,8 +331,7 @@ async function openEditor(item) {
   $('#edCover').style.cssText = `background:radial-gradient(circle at 70% 25%, hsl(${hueOf(ed.item.title)} 35% 22%), #05060a 70%);${thumbStyle(ed.item)}`;
   $('#edReset').style.display = hasMoon && res ? '' : 'none';
   edRender();
-  edModal.classList.add('open');
-  edModal.setAttribute('aria-hidden', 'false');
+  if (!edModal.open) edModal.showModal();
   clearInterval(ed.tick);
   ed.tick = setInterval(edFollow, 100);
   edFollow();
@@ -416,11 +426,7 @@ $('#edStart').addEventListener('click', () => {
   if (!clock.playing) $('#playBtn').click();
   edSelect(0, true, 0);
 });
-$('#edSeek').addEventListener('click', e => {
-  if (!edIsPlaying() || !(dur > 0)) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  seekTo(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur);
-});
+bindSeekControl($('#edSeek'), edIsPlaying);
 edList.addEventListener('wheel', () => { ed.touched = Date.now(); }, { passive: true });
 edList.addEventListener('pointerdown', () => { ed.touched = Date.now(); });
 
@@ -459,15 +465,15 @@ $('#edAdd').addEventListener('click', () => {
   const inputs = $$('.ed-x', edList);
   inputs[inputs.length - 1]?.focus();
 });
-$('#edPaste').addEventListener('click', () => { $('#edPasteBox').hidden = false; $('#edPasteText').value = ''; $('#edPasteText').focus(); });
-$('#edPasteNo').addEventListener('click', () => { $('#edPasteBox').hidden = true; });
+$('#edPaste').addEventListener('click', () => { $('#edPasteText').value = ''; edPasteBox.showModal(); });
+$('#edPasteNo').addEventListener('click', () => edPasteBox.close());
 $('#edPasteOk').addEventListener('click', () => {
   const rows = edParseText($('#edPasteText').value);
   if (!rows.length) return;
   if (ed.rows.some(r => r.text.trim()) && !confirm('Заменить текущий текст вставленным?')) return;
   edPush();
   ed.rows = rows; ed.cur = 0; ed.k = 0; ed.dirty = true;
-  $('#edPasteBox').hidden = true;
+  edPasteBox.close();
   edRender();
 });
 $('#edCopy').addEventListener('click', async () => {
@@ -482,19 +488,21 @@ $('#edSave').addEventListener('click', edSave);
 $('#edReset').addEventListener('click', edReset);
 $('#edClose').addEventListener('click', edClose);
 edModal.addEventListener('click', e => { if (e.target === edModal) edClose(); });
-edModal.addEventListener('mouseup', e => e.target.closest?.('button')?.blur());
+edModal.addEventListener('cancel', e => { e.preventDefault(); edClose(); });
 
 addEventListener('keydown', e => {
-  if (!edModal.classList.contains('open')) return;
+  if (!edModal.open || edPasteBox.open || e.defaultPrevented) return;
   const typing = e.target.matches?.('input, textarea');
   const ctrl = e.ctrlKey || e.metaKey, kl = e.key.toLowerCase();
   if (ctrl && (kl === 'z' || kl === 'я')) { e.preventDefault(); if (e.shiftKey) edRedoStep(); else edUndoStep(); return; }
   if (ctrl && (kl === 'y' || kl === 'н')) { e.preventDefault(); edRedoStep(); return; }
-  if (e.key === 'Escape') { e.preventDefault(); if (!$('#edPasteBox').hidden) $('#edPasteBox').hidden = true; else edClose(); return; }
-  if (typing || !$('#edPasteBox').hidden) return;
+  if (typing) return;
   const words = ed.mode === 'words';
   const low = e.key.toLowerCase();
-  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); edTap(); }
+  if (e.key === ' ' || e.key === 'Enter') {
+    if (e.target.closest?.('button')) return;
+    e.preventDefault(); edTap();
+  }
   else if (low === 'k' || low === 'л') { e.preventDefault(); edToggle(); }
   else if (low === 'j' || low === 'о') { e.preventDefault(); edSkip(-5); }
   else if (low === 'l' || low === 'д') { e.preventDefault(); edSkip(5); }

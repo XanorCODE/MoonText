@@ -168,12 +168,21 @@ function resetCached(artist, title) {
 async function getLyrics(raw) {
   const track = { ...raw, title: raw.title || '', artist: raw.artist || '', album: raw.album || '' };
   const file = cacheFile(track.artist, track.title);
-  try {
-    const cached = normalizeResult(JSON.parse(fs.readFileSync(file, 'utf8')).result);
-    if (cached) return cached;
-  } catch { /* нет в кэше или файл повреждён — ищем заново */ }
+  const cached = readCached(track.artist, track.title);
+  if (cached) return cached;
 
-  const fetched = await fetchLyrics(track);
+  let fetched;
+  try {
+    fetched = await fetchLyrics(track);
+  } catch (error) {
+    const saved = readCached(track.artist, track.title);
+    if (saved) return saved;
+    throw error;
+  }
+
+  // Редактор мог сохранить текст, пока шёл поиск.
+  const saved = readCached(track.artist, track.title);
+  if (saved) return saved;
   const result = fetched.found ? normalizeResult(fetched) : null;
   if (!result) return { found: false, report: fetched.report };
   try {
